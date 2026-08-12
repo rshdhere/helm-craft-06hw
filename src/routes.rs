@@ -1,7 +1,7 @@
 use axum::{
     extract::State,
     http::StatusCode,
-    response::{Json, Sse},
+    response::{Html, Json, Sse},
     routing::get,
     Router,
 };
@@ -19,6 +19,10 @@ struct HealthResponse {
 
 async fn health() -> Json<HealthResponse> {
     Json(HealthResponse { ok: true })
+}
+
+async fn index() -> Html<&'static str> {
+    Html(include_str!("../static/index.html"))
 }
 
 async fn list_messages(State(state): State<AppState>) -> Json<Vec<Message>> {
@@ -63,6 +67,7 @@ async fn message_stream(State(state): State<AppState>) -> Sse<impl futures_util:
 
 pub fn router(state: AppState) -> Router {
     Router::new()
+        .route("/", get(index))
         .route("/health", get(health))
         .route("/api/messages", get(list_messages).post(create_message))
         .route("/api/messages/stream", get(message_stream))
