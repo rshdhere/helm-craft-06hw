@@ -1,11 +1,14 @@
 use axum::{
     extract::State,
     http::StatusCode,
-    response::Json,
+    response::{Json, Sse},
     routing::get,
     Router,
 };
+use futures_util::stream::{self, StreamExt};
 use serde::Serialize;
+use std::convert::Infallible;
+use tokio_stream::wrappers::BroadcastStream;
 
 use crate::chat::{AppState, CreateMessageRequest, Message};
 
@@ -35,9 +38,33 @@ async fn create_message(
     Ok(Json(message))
 }
 
+async fn message_stream(State(state): State<AppState>) -> Sse<impl futures_util::Stream<Item = Result<axum::response::sse::Event, Infallible>>> {
+    let history = state.list_messages();
+    let receiver = state.broadcast.subscribe();
+
+    let history_stream = stream::iter(history.into_iter().map(|msg| {
+        let json = serde_json::to_string(&msg).unwrap_or_default();
+        Ok(axum::response::sse::Event::default().data(json))
+    }));
+
+    let live_stream = BroadcastStream::new(receiver).filter_map(|result| async move {
+        match result {
+            Ok(msg) => {
+                let json = serde_json::to_string(&msg).unwrap_or_default();
+                Some(Ok(axum::response::sse::Event::default().data(json)))
+            }
+            Err(_) => None,
+        }
+    });
+
+    let combined = history_stream.chain(live_stream);
+    Sse::new(combined).keep_alive(axum::response::sse::KeepAlive::default())
+}
+
 pub fn router(state: AppState) -> Router {
     Router::new()
         .route("/health", get(health))
         .route("/api/messages", get(list_messages).post(create_message))
+        .route("/api/messages/stream", get(message_stream))
         .with_state(state)
 }
