@@ -1,18 +1,12 @@
-use axum::{response::Json, routing::get, Router};
-use serde::Serialize;
+mod chat;
+mod routes;
 
-#[derive(Serialize)]
-struct HealthResponse {
-    ok: bool,
-}
-
-async fn health() -> Json<HealthResponse> {
-    Json(HealthResponse { ok: true })
-}
+use chat::AppState;
 
 #[tokio::main]
 async fn main() {
-    let app = Router::new().route("/health", get(health));
+    let state = AppState::new();
+    let app = routes::router(state);
 
     let port = std::env::var("PORT").unwrap_or_else(|_| "3000".to_string());
     let addr = format!("0.0.0.0:{}", port);
